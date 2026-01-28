@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SUPER SUNG-JONG WORLD</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #5c94fc;
+            font-family: 'Press Start 2P', cursive;
+            touch-action: none;
+        }
+        canvas {
+            display: block;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        .pixel-text {
+            text-shadow: 2px 2px 0 #000;
+        }
+        /* 음악 버튼 스타일 */
+        .music-btn {
+            pointer-events: auto;
+            cursor: pointer;
+            transition: transform 0.1s;
+        }
+        .music-btn:active {
+            transform: scale(0.9);
+        }
+
+        #mobile-controls {
+            display: none;
+            position: absolute;
+            bottom: 20px;
+            width: 100%;
+            height: 120px;
+            pointer-events: auto;
+            padding: 0 20px;
+        }
+        .control-btn {
+            background: rgba(255, 255, 255, 0.3);
+            border: 2px solid #fff;
+            border-radius: 50%;
+            width: 60px;
+            height: 60px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            color: white;
+            user-select: none;
+        }
+        .control-btn:active {
+            background: rgba(255, 255, 255, 0.6);
+        }
+        @media (max-width: 768px) {
+            #mobile-controls { display: flex; justify-content: space-between; }
+        }
+        
+        /* 팝업 모달 */
+        .game-modal {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: #000;
+            border: 4px solid #fff;
+            color: #fff;
+            padding: 20px;
+            width: 80%;
+            max-width: 400px;
+            text-align: center;
+            display: none;
+            z-index: 100;
+            box-shadow: 5px 5px 0px rgba(0,0,0,0.5);
+            pointer-events: auto;
+        }
+        .modal-close {
+            margin-top: 15px;
+            background: #E52521;
+            border: 2px solid #fff;
+            color: white;
+            padding: 10px 20px;
+            font-family: inherit;
+            cursor: pointer;
+        }
+        .modal-close:hover {
+            background: #ff4d4d;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 오디오 태그 (저작권 무료 8비트 스타일 음악) -->
+    <audio id="bgm" loop>
+        <source src="https://commondatastorage.googleapis.com/codeskulptor-demos/riceracer_assets/music/race1.ogg" type="audio/ogg">
+    </audio>
+
+    <!-- 게임 캔버스 -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- UI 레이어 -->
+    <div id="ui-layer">
+        <!-- HUD -->
+        <div class="flex justify-between p-4 text-white pixel-text text-xs md:text-sm">
+            <div>
+                <div class="text-red-500">MARIO</div>
+                <div id="score">000000</div>
+            </div>
+            <div class="text-center">
+                <div class="text-yellow-400">INFO</div>
+                <div class="text-[10px] text-gray-200">PASS THE SIGNS!</div>
+            </div>
+            <div class="text-center">
+                <div>WORLD</div>
+                <div>1-1</div>
+            </div>
+            <div class="text-right flex flex-col items-end gap-2">
+                <!-- 음악 버튼 추가 -->
+                <button id="musicToggle" class="music-btn bg-black/50 border-2 border-white px-2 py-1 text-[10px] hover:bg-black/70">
+                    🔊 MUSIC OFF
+                </button>
+                <div>
+                    <div>TIME</div>
+                    <div id="time">000</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 안내 메시지 -->
+        <div id="tutorial" class="absolute top-1/4 w-full text-center text-white pixel-text animate-pulse">
+            <p class="mb-2 text-xl">PRESS START</p>
+            <p class="text-xs text-yellow-300">Run Right (->) to Explore</p>
+        </div>
+    </div>
+
+    <!-- 모달 창 -->
+    <div id="infoModal" class="game-modal">
+        <h2 id="modalTitle" class="text-xl text-yellow-400 mb-4">TITLE</h2>
+        <div id="modalContent" class="text-xs leading-loose text-gray-300">Content</div>
+        <button class="modal-close" onclick="closeModal()">CLOSE</button>
+    </div>
+
+    <!-- 모바일 컨트롤 -->
+    <div id="mobile-controls">
+        <div class="flex gap-4">
+            <div class="control-btn" id="btn-left"><i class="fas fa-arrow-left"></i></div>
+            <div class="control-btn" id="btn-right"><i class="fas fa-arrow-right"></i></div>
+        </div>
+        <div class="flex gap-4">
+            <div class="control-btn bg-red-500/30" id="btn-down"><i class="fas fa-arrow-down"></i></div>
+            <div class="control-btn bg-green-500/30" id="btn-jump">A</div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        let gameTime = 0;
+        let score = 0;
+        
+        // 화면 리사이즈 시 레벨 초기화
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            if(typeof initLevel === 'function') initLevel();
+        }
+        window.addEventListener('resize', resize);
+
+        // 음악 컨트롤 로직
+        const bgm = document.getElementById('bgm');
+        const musicBtn = document.getElementById('musicToggle');
+        let isMusicPlaying = false;
+
+        musicBtn.addEventListener('click', () => {
+            if (isMusicPlaying) {
+                bgm.pause();
+                musicBtn.innerHTML = '🔇 MUSIC OFF';
+                isMusicPlaying = false;
+            } else {
+                bgm.volume = 0.5;
+                bgm.play().then(() => {
+                    musicBtn.innerHTML = '🔊 MUSIC ON';
+                    isMusicPlaying = true;
+                }).catch(e => {
+                    console.log("Audio play failed", e);
+                    alert("브라우저 설정으로 인해 오디오 재생이 차단되었습니다. 화면을 클릭 후 다시 시도해주세요.");
+                });
+            }
+        });
+
+        // 입력 처리
+        const keys = { right: false, left: false, up: false, down: false };
+
+        window.addEventListener('keydown', (e) => {
+            if(document.getElementById('infoModal').style.display === 'block') return;
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
+            if ((e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') && !keys.up) {
+                keys.up = true; player.jump();
+            }
+            if (e.code === 'ArrowDown' || e.code === 'KeyS') { keys.down = true; checkPipeEntry(); }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+            if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = false;
+            if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = false;
+        });
+
+        const setupTouch = (id, key) => {
+            const btn = document.getElementById(id);
+            btn.addEventListener('touchstart', (e) => { e.preventDefault(); keys[key] = true; if(key==='up') player.jump(); if(key==='down') checkPipeEntry(); });
+            btn.addEventListener('touchend', (e) => { e.preventDefault(); keys[key] = false; });
+        };
+        setupTouch('btn-left', 'left');
+        setupTouch('btn-right', 'right');
+        setupTouch('btn-jump', 'up');
+        setupTouch('btn-down', 'down');
+
+        class Player {
+            constructor() {
+                this.width = 40; this.height = 40;
+                this.x = 50; this.y = canvas.height - 150;
+                this.vx = 0; this.vy = 0;
+                this.speed = 5; this.jumpPower = -14; this.gravity = 0.7;
+                this.grounded = false; this.facingRight = true;
+                this.color = '#E52521';
+            }
+            jump() { if (this.grounded) { this.vy = this.jumpPower; this.grounded = false; } }
+            update() {
+                if (keys.right) { this.vx = this.speed; this.facingRight = true; }
+                else if (keys.left) { this.vx = -this.speed; this.facingRight = false; }
+                else { this.vx = 0; }
+                this.x += this.vx;
+                this.y += this.vy;
+                if (!this.grounded) this.vy += this.gravity;
+                if (this.y + this.height > canvas.height - 50) {
+                    this.y = canvas.height - 50 - this.height;
+                    this.vy = 0; this.grounded = true;
+                } else { this.grounded = false; }
+                if (this.x < 0) this.x = 0;
+            }
+            draw(ctx, scrollX) {
+                const drawX = this.x - scrollX;
+                ctx.fillStyle = this.color; ctx.fillRect(drawX, this.y, this.width, this.height);
+                ctx.fillStyle = '#049CD8'; ctx.fillRect(drawX + 5, this.y + 20, 30, 20); 
+                ctx.fillStyle = '#FBD000'; ctx.fillRect(drawX + 10, this.y + 25, 5, 5); ctx.fillRect(drawX + 25, this.y + 25, 5, 5);
+                ctx.fillStyle = '#E89469'; 
+                if(this.facingRight) {
+                     ctx.fillRect(drawX + 10, this.y + 5, 25, 15);
+                     ctx.fillStyle = 'black'; ctx.fillRect(drawX + 25, this.y + 8, 4, 4); ctx.fillRect(drawX + 22, this.y + 15, 10, 3);
+                     ctx.fillStyle = this.color; ctx.fillRect(drawX + 10, this.y, 30, 5);
+                } else {
+                     ctx.fillRect(drawX + 5, this.y + 5, 25, 15);
+                     ctx.fillStyle = 'black'; ctx.fillRect(drawX + 11, this.y + 8, 4, 4); ctx.fillRect(drawX + 8, this.y + 15, 10, 3);
+                     ctx.fillStyle = this.color; ctx.fillRect(drawX, this.y, 30, 5);
+                }
+            }
+        }
+
+        const TILE_SIZE = 50;
+        
+        class Block {
+            constructor(x, y, type, content = null) {
+                this.x = x; this.y = y;
+                this.width = TILE_SIZE; this.height = TILE_SIZE;
+                this.type = type; this.content = content; this.hit = false;
+            }
+            draw(ctx, scrollX) {
+                const drawX = this.x - scrollX;
+                if (drawX + this.width < 0 || drawX > canvas.width) return;
+                
+                if (this.content && this.content.title) {
+                    ctx.fillStyle = '#FFF';
+                    ctx.font = '10px "Press Start 2P"';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(this.content.title, drawX + this.width/2, this.y - 10);
+                    ctx.fillStyle = 'yellow';
+                    ctx.fillText("▼", drawX + this.width/2, this.y - 2);
+                }
+
+                if (this.type === 'brick') {
+                    ctx.fillStyle = '#B45F06'; ctx.fillRect(drawX, this.y, this.width, this.height);
+                    ctx.strokeStyle = 'black'; ctx.lineWidth = 2; ctx.strokeRect(drawX, this.y, this.width, this.height);
+                    ctx.fillStyle = 'rgba(0,0,0,0.2)'; 
+                    ctx.fillRect(drawX, this.y+10, this.width, 2); ctx.fillRect(drawX, this.y+35, this.width, 2);
+                    ctx.fillRect(drawX+25, this.y, 2, 10); ctx.fillRect(drawX+10, this.y+10, 2, 25); ctx.fillRect(drawX+35, this.y+35, 2, 15);
+                } else if (this.type === 'stone') {
+                    ctx.fillStyle = '#B45F06'; ctx.fillRect(drawX, this.y, this.width, this.height);
+                    ctx.strokeStyle = 'black'; ctx.lineWidth = 2; ctx.strokeRect(drawX, this.y, this.width, this.height);
+                    ctx.fillStyle = '#D68E56'; ctx.fillRect(drawX+2, this.y+2, this.width-4, this.height-4);
+                } else if (this.type === 'question') {
+                    ctx.fillStyle = this.hit ? '#9e7c53' : '#FBD000';
+                    ctx.fillRect(drawX, this.y, this.width, this.height);
+                    ctx.strokeStyle = 'black'; ctx.lineWidth = 2; ctx.strokeRect(drawX, this.y, this.width, this.height);
+                    ctx.fillStyle = '#E59110'; ctx.fillRect(drawX, this.y, 2, this.height); ctx.fillRect(drawX, this.y, this.width, 2);
+                    if (!this.hit) {
+                        ctx.fillStyle = 'black'; ctx.font = 'bold 30px "Press Start 2P"'; ctx.textAlign = 'center';
+                        ctx.fillText('?', drawX + 25, this.y + 38);
+                        if (Math.floor(Date.now() / 200) % 2 === 0) {
+                             ctx.fillStyle = '#FFE082'; ctx.fillRect(drawX+5, this.y+5, this.width-10, this.height-10);
+                             ctx.fillStyle = 'black'; ctx.fillText('?', drawX + 25, this.y + 38);
+                        }
+                    }
+                }
+            }
+        }
+
+        class Pipe {
+            constructor(x, height, label, link) {
+                this.x = x; this.y = canvas.height - 50 - height;
+                this.width = 80; this.height = height;
+                this.label = label; this.link = link;
+            }
+            draw(ctx, scrollX) {
+                const drawX = this.x - scrollX;
+                if (drawX + this.width < 0 || drawX > canvas.width) return;
+                const gradient = ctx.createLinearGradient(drawX, 0, drawX + this.width, 0);
+                gradient.addColorStop(0, '#00760e'); gradient.addColorStop(0.2, '#68d418'); gradient.addColorStop(0.5, '#00aa00'); gradient.addColorStop(0.9, '#00760e');
+                ctx.fillStyle = gradient; ctx.fillRect(drawX, this.y, this.width, this.height);
+                ctx.strokeStyle = 'black'; ctx.lineWidth = 3; ctx.strokeRect(drawX, this.y, this.width, this.height);
+                ctx.fillRect(drawX - 5, this.y, this.width + 10, 40); ctx.strokeRect(drawX - 5, this.y, this.width + 10, 40);
+                
+                ctx.fillStyle = 'white'; ctx.font = '12px "Press Start 2P"'; ctx.textAlign = 'center';
+                ctx.fillText(this.label, drawX + this.width/2, this.y - 25);
+                ctx.fillStyle = 'yellow'; ctx.font = '10px Arial';
+                ctx.fillText('▼ Press Down', drawX + this.width/2, this.y - 10);
+            }
+        }
+
+        class Enemy {
+            constructor(x) {
+                this.x = x; this.y = canvas.height - 50 - 40;
+                this.width = 40; this.height = 40;
+                this.vx = -1.5;
+                this.dead = false;
+            }
+            update() {
+                if(this.dead) return;
+                this.x += this.vx;
+                if(this.x % 300 === 0) this.vx *= -1;
+            }
+            draw(ctx, scrollX) {
+                if(this.dead) return;
+                const drawX = this.x - scrollX;
+                if (drawX + this.width < 0 || drawX > canvas.width) return;
+
+                ctx.fillStyle = '#8B4513'; 
+                ctx.beginPath();
+                ctx.ellipse(drawX + 20, this.y + 20, 18, 15, 0, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = 'white';
+                ctx.fillRect(drawX + 10, this.y + 12, 8, 8); ctx.fillRect(drawX + 22, this.y + 12, 8, 8);
+                ctx.fillStyle = 'black';
+                ctx.fillRect(drawX + 13, this.y + 15, 2, 4); ctx.fillRect(drawX + 25, this.y + 15, 2, 4);
+
+                ctx.fillStyle = 'black';
+                if(Math.floor(Date.now() / 150) % 2 === 0) {
+                     ctx.fillRect(drawX + 5, this.y + 35, 10, 5); ctx.fillRect(drawX + 25, this.y + 35, 10, 5);
+                } else {
+                     ctx.fillRect(drawX, this.y + 35, 10, 5); ctx.fillRect(drawX + 30, this.y + 35, 10, 5);
+                }
+                
+                ctx.fillStyle = '#FF4444'; ctx.font = '10px Arial'; ctx.textAlign = 'center';
+                ctx.fillText('BUG', drawX + 20, this.y - 5);
+            }
+        }
+
+        class Scenery {
+            constructor(x, y, type, size) {
+                this.x = x; this.y = y; this.type = type; this.size = size;
+            }
+            draw(ctx, scrollX) {
+                const drawX = this.x - scrollX;
+                if (drawX + 200 < 0 || drawX > canvas.width) return;
+                
+                if (this.type === 'hill') {
+                    ctx.fillStyle = '#00aa00';
+                    ctx.strokeStyle = 'black'; ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    const height = this.size * 50;
+                    const width = this.size * 80;
+                    ctx.ellipse(drawX, canvas.height - 50, width, height, 0, Math.PI, 0, true);
+                    ctx.fill(); ctx.stroke();
+                    
+                    ctx.fillStyle = '#00760e';
+                    ctx.beginPath(); 
+                    ctx.ellipse(drawX, canvas.height - 50 - height/3, width/2, height/4, 0, Math.PI, 0, true); 
+                    ctx.fill();
+                } else if (this.type === 'bush') {
+                    ctx.fillStyle = '#68d418';
+                    ctx.beginPath();
+                    ctx.arc(drawX, canvas.height - 50 - 20, 20, 0, Math.PI*2);
+                    ctx.arc(drawX + 30, canvas.height - 50 - 25, 25, 0, Math.PI*2);
+                    ctx.arc(drawX + 60, canvas.height - 50 - 20, 20, 0, Math.PI*2);
+                    if(this.size > 1) {
+                        ctx.arc(drawX + 90, canvas.height - 50 - 20, 20, 0, Math.PI*2);
+                        ctx.arc(drawX + 120, canvas.height - 50 - 20, 20, 0, Math.PI*2);
+                    }
+                    ctx.fill();
+                    ctx.strokeStyle = 'black'; ctx.lineWidth = 2; ctx.stroke();
+                    ctx.fillRect(drawX, canvas.height-50-10, this.size > 1 ? 120 : 60, 15);
+                }
+            }
+        }
+
+        class BackgroundText {
+            constructor(x, y, text, size=20, color='white') {
+                this.x = x; this.y = y; this.text = text; this.size = size; this.color = color;
+            }
+            draw(ctx, scrollX) {
+                const drawX = this.x - scrollX;
+                if (drawX < -500 || drawX > canvas.width) return;
+                ctx.fillStyle = this.color;
+                ctx.font = `${this.size}px "Press Start 2P"`;
+                ctx.textAlign = 'left';
+                ctx.shadowColor = "black"; ctx.shadowOffsetX = 3; ctx.shadowOffsetY = 3;
+                ctx.fillText(this.text, drawX, this.y);
+                ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0;
+            }
+        }
+
+        class Sign {
+            constructor(x, text) {
+                this.x = x; this.y = canvas.height - 50 - 60;
+                this.width = 60; this.height = 60; this.text = text;
+            }
+            draw(ctx, scrollX) {
+                const drawX = this.x - scrollX;
+                if (drawX + this.width < 0 || drawX > canvas.width) return;
+                ctx.fillStyle = '#654321'; ctx.fillRect(drawX + 25, this.y + 40, 10, 20);
+                ctx.fillStyle = '#C19A6B'; ctx.fillRect(drawX, this.y, this.width, 40);
+                ctx.strokeStyle = 'black'; ctx.lineWidth = 2; ctx.strokeRect(drawX, this.y, this.width, 40);
+                ctx.fillStyle = 'black'; ctx.font = '20px Arial'; ctx.textAlign = 'center'; ctx.fillText('!', drawX + 30, this.y + 27);
+                if (Math.abs(player.x - this.x) < 80) this.drawBubble(ctx, drawX);
+            }
+            drawBubble(ctx, drawX) {
+                const bubbleX = drawX + 30; const bubbleY = this.y - 20;
+                ctx.fillStyle = 'white'; ctx.beginPath(); ctx.roundRect(bubbleX - 100, bubbleY - 80, 200, 70, 10); ctx.fill();
+                ctx.strokeStyle = 'black'; ctx.lineWidth = 2; ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(bubbleX, bubbleY - 10); ctx.lineTo(bubbleX - 10, bubbleY - 10); ctx.lineTo(bubbleX, bubbleY); ctx.fill();
+                ctx.fillStyle = 'black'; ctx.font = '10px "Press Start 2P"'; ctx.textAlign = 'center';
+                const lines = this.text.split('\n'); lines.forEach((line, i) => { ctx.fillText(line, bubbleX, bubbleY - 60 + (i * 15)); });
+            }
+        }
+
+        class Castle {
+            constructor(x) {
+                this.x = x; this.y = canvas.height - 50 - 200; this.width = 150; this.height = 200;
+            }
+            draw(ctx, scrollX) {
+                const drawX = this.x - scrollX;
+                ctx.fillStyle = '#b85c34'; ctx.fillRect(drawX, this.y, this.width, this.height);
+                ctx.fillStyle = 'rgba(0,0,0,0.1)';
+                for(let i=0; i<this.height; i+=20) { ctx.fillRect(drawX, this.y+i, this.width, 2); }
+                for(let j=0; j<this.width; j+=40) { ctx.fillRect(drawX+j, this.y, 2, this.height); }
+                
+                ctx.fillStyle = 'black'; ctx.beginPath(); ctx.arc(drawX + 75, this.y + 200, 40, Math.PI, 0); ctx.fill();
+                ctx.fillStyle = 'black'; ctx.fillRect(drawX + 75, this.y - 50, 2, 50);
+                ctx.fillStyle = 'red'; ctx.fillRect(drawX + 77, this.y - 50, 40, 25);
+            }
+        }
+
+        const player = new Player();
+        const blocks = [];
+        const pipes = [];
+        const signs = [];
+        const bgTexts = [];
+        const scenery = [];
+        const enemies = [];
+        let castle;
+        
+        function initLevel() {
+            blocks.length = 0; pipes.length = 0; signs.length = 0; bgTexts.length = 0; scenery.length = 0; enemies.length = 0;
+            const groundY = canvas.height - 50;
+
+            scenery.push(new Scenery(200, groundY, 'hill', 2));
+            scenery.push(new Scenery(500, groundY, 'bush', 1));
+            scenery.push(new Scenery(1000, groundY, 'bush', 2));
+            scenery.push(new Scenery(1500, groundY, 'hill', 1));
+            scenery.push(new Scenery(2500, groundY, 'hill', 3));
+
+            bgTexts.push(new BackgroundText(100, 100, "MOON SUNG-JONG", 30));
+            bgTexts.push(new BackgroundText(100, 150, "PORTFOLIO", 20, "yellow"));
+            signs.push(new Sign(400, "Hello!\nI am a\nSemiconductor\nDeveloper."));
+            
+            blocks.push(new Block(600, groundY - 150, 'question', {title: 'WHO?', text: '반도체 공학 전공!\n하드웨어 동작 원리를 이해하는 개발자.'}));
+            blocks.push(new Block(650, groundY - 150, 'brick'));
+            blocks.push(new Block(700, groundY - 150, 'question', {title: 'DREAM', text: 'SK하이닉스 입사 목표!\n수율 분석 전문가를 꿈꿉니다.'}));
+            blocks.push(new Block(750, groundY - 150, 'brick'));
+            blocks.push(new Block(800, groundY - 150, 'question', {title: 'SKILLS', text: 'Python, React, AWS, Data Analysis'}));
+            blocks.push(new Block(850, groundY - 150, 'brick'));
+
+            blocks.push(new Block(750, groundY - 250, 'question', {title: 'BONUS', text: 'Keep Going!'}));
+
+            bgTexts.push(new BackgroundText(1100, 150, "MISSION: SK HYNIX", 25, "#FF4444"));
+            signs.push(new Sign(1100, "Watch out\nfor Bugs!"));
+            
+            enemies.push(new Enemy(1300));
+            enemies.push(new Enemy(1600));
+
+            for(let i=0; i<3; i++) blocks.push(new Block(1250 + i*50, groundY - 150, 'brick'));
+            blocks.push(new Block(1300, groundY - 250, 'question', {title: 'GOAL', text: 'Become a Yield Master'}));
+
+            bgTexts.push(new BackgroundText(1900, 100, "MY PROJECTS", 25, "#44FF44"));
+            signs.push(new Sign(1850, "Enter Pipes\nfor Github!"));
+
+            pipes.push(new Pipe(2000, 100, 'Yield Tool', 'https://github.com/'));
+            pipes.push(new Pipe(2300, 150, 'IoT System', 'https://github.com/'));
+            pipes.push(new Pipe(2600, 120, 'Simulator', 'https://github.com/'));
+
+            const stairStart = 2900;
+            for(let h=0; h<8; h++) {
+                for(let w=0; w<=h; w++) {
+                    blocks.push(new Block(stairStart + h*50, groundY - 50 - w*50, 'stone'));
+                }
+            }
+            
+            bgTexts.push(new BackgroundText(3500, 150, "CONTACT ME", 30, "white"));
+            castle = new Castle(3600);
+        }
+
+        function checkCollisions() {
+            player.grounded = false;
+            if (player.y + player.height >= canvas.height - 50) {
+                player.y = canvas.height - 50 - player.height; player.vy = 0; player.grounded = true;
+            }
+
+            blocks.forEach(block => {
+                if (player.x < block.x + block.width && player.x + player.width > block.x &&
+                    player.y < block.y + block.height && player.y + player.height > block.y) {
+                    const overlapX = (player.width + block.width)/2 - Math.abs((player.x + player.width/2) - (block.x + block.width/2));
+                    const overlapY = (player.height + block.height)/2 - Math.abs((player.y + player.height/2) - (block.y + block.height/2));
+                    if (overlapX > overlapY) {
+                        if (player.y < block.y) { player.y = block.y - player.height; player.vy = 0; player.grounded = true; }
+                        else { 
+                            player.y = block.y + block.height; player.vy = 0; 
+                            if (block.type === 'question' && !block.hit) {
+                                block.hit = true; score += 100; openModal(block.content.title, block.content.text);
+                            }
+                        }
+                    } else {
+                        if (player.x < block.x) player.x = block.x - player.width; else player.x = block.x + block.width; player.vx = 0;
+                    }
+                }
+            });
+
+            pipes.forEach(pipe => {
+                if (player.x < pipe.x + pipe.width && player.x + player.width > pipe.x &&
+                    player.y < pipe.y + pipe.height && player.y + player.height > pipe.y) {
+                    if (player.y + player.height - 10 <= pipe.y) { player.y = pipe.y - player.height; player.vy = 0; player.grounded = true; }
+                    else if (player.x < pipe.x) player.x = pipe.x - player.width;
+                    else player.x = pipe.x + pipe.width;
+                }
+            });
+
+            enemies.forEach(enemy => {
+                if(enemy.dead) return;
+                if (player.x < enemy.x + enemy.width && player.x + player.width > enemy.x &&
+                    player.y < enemy.y + enemy.height && player.y + player.height > enemy.y) {
+                    
+                    if (player.vy > 0 && player.y < enemy.y) {
+                        enemy.dead = true; player.vy = -10; score += 500;
+                    } else {
+                        if(player.x < enemy.x) player.x -= 20; else player.x += 20;
+                        player.vy = -5;
+                    }
+                }
+            });
+        }
+
+        function checkPipeEntry() {
+            pipes.forEach(pipe => {
+                if (Math.abs((player.x + player.width/2) - (pipe.x + pipe.width/2)) < 30 && Math.abs((player.y + player.height) - pipe.y) < 5) {
+                    window.open(pipe.link, '_blank');
+                }
+            });
+        }
+
+        const modal = document.getElementById('infoModal');
+        const modalTitle = document.getElementById('modalTitle');
+        const modalContent = document.getElementById('modalContent');
+        function openModal(title, text) {
+            modalTitle.innerText = title; modalContent.innerText = text; modal.style.display = 'block';
+            keys.right = false; keys.left = false;
+        }
+        function closeModal() { modal.style.display = 'none'; }
+
+        function animate() {
+            if(!gameTime) gameTime = Date.now();
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // 그라데이션 배경 (신나는 하늘)
+            const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            gradient.addColorStop(0, '#1e90ff'); // 짙은 파랑 (위)
+            gradient.addColorStop(1, '#87cefa'); // 밝은 하늘색 (아래)
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const scrollX = Math.max(0, player.x - canvas.width / 3);
+
+            scenery.forEach(s => s.draw(ctx, scrollX * 0.5));
+            
+            ctx.fillStyle = 'rgba(255,255,255,0.8)';
+            ctx.beginPath(); ctx.arc(200 - scrollX * 0.2, 100, 40, 0, Math.PI*2); ctx.fill();
+            ctx.beginPath(); ctx.arc(600 - scrollX * 0.2, 150, 50, 0, Math.PI*2); ctx.fill();
+            ctx.beginPath(); ctx.arc(1000 - scrollX * 0.2, 80, 40, 0, Math.PI*2); ctx.fill();
+
+            player.update();
+            enemies.forEach(e => e.update());
+            checkCollisions();
+
+            bgTexts.forEach(t => t.draw(ctx, scrollX));
+            signs.forEach(s => s.draw(ctx, scrollX));
+            blocks.forEach(b => b.draw(ctx, scrollX));
+            pipes.forEach(p => p.draw(ctx, scrollX));
+            enemies.forEach(e => e.draw(ctx, scrollX));
+            castle.draw(ctx, scrollX);
+            
+            if (player.x > 3600) {
+                ctx.fillStyle = 'white'; ctx.font = '20px "Press Start 2P"'; ctx.textAlign = 'center';
+                ctx.fillText("THANK YOU FOR VISITING!", 3675 - scrollX, canvas.height - 300);
+                ctx.font = '12px Arial';
+                ctx.fillText("jokeracespace@naver.com", 3675 - scrollX, canvas.height - 280);
+            }
+
+            player.draw(ctx, scrollX);
+            
+            ctx.fillStyle = '#c84c0c'; ctx.fillRect(0, canvas.height - 50, canvas.width, 50);
+            ctx.fillStyle = 'rgba(0,0,0,0.1)';
+            for(let i=0; i<canvas.width; i+=20) ctx.fillRect(i - (scrollX % 20), canvas.height - 50, 2, 50);
+
+            document.getElementById('score').innerText = score.toString().padStart(6, '0');
+            document.getElementById('time').innerText = 365 - Math.floor((Date.now() - gameTime)/1000);
+            if(player.x > 200) document.getElementById('tutorial').style.opacity = 0;
+
+            requestAnimationFrame(animate);
+        }
+
+        resize();
+        animate();
+    </script>
+</body>
+</html>
