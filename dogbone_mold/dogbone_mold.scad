@@ -1,6 +1,6 @@
 // 인장시편(dog-bone) 몰드 — 단위 mm
 // 시편: 전장 60, 그립 10x15, 전이부 5, 게이지 30xW, 두께 depth
-// 전이부(길이 Lt=5): arc=true면 게이지에 접하는 원호, 안 들어가면(감소량 > Lt) 직선 경사
+// 전이부(길이 Lt=5): arc=true면 게이지에 접하는 원호, 안 들어가면(감소량 > Lt) 1/4 타원. arc=false면 직선 경사
 //   평면(폭 15→W)과 단면(두께 grip_t→depth) 모두 같은 규칙. 전장 60 / 게이지 30 / 그립 10 유지
 
 depth   = 2;    // 시편 두께 = 캐비티 깊이
@@ -21,6 +21,7 @@ L = 2*Lg + 2*Lt + Lgauge; // 60
 // 전이부 시작점에서 u만큼 갔을 때 줄어든 양 (끝에서 h). 원호는 시작점에서 접선
 function off(u, h) = h <= 0 ? 0
   : (arc && h <= Lt) ? let(R = (Lt*Lt + h*h)/(2*h)) R - sqrt(max(R*R - u*u, 0))
+  : arc ? h*(1 - sqrt(max(1 - (u/Lt)*(u/Lt), 0)))  // 원호가 안 들어가면 1/4 타원 (게이지에 접함)
   : h*u/Lt;
 assert(abs(off(Lt, 5) - 5) < 1e-9 && off(0, 5) == 0 && abs(off(Lt, 6.5) - 6.5) < 1e-9);
 function hw(x) = W/2 + off(min(max(abs(x) - Lgauge/2, 0), Lt), (Wg - W)/2);  // 반폭
